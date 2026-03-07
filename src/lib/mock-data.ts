@@ -203,3 +203,42 @@ export function simulateAIAnalysis(text: string, userCategory?: string): AIAnaly
     sentiment: urgency > 0.6 ? 'negative' : 'neutral',
   };
 }
+
+/**
+ * Generates context-aware smart replies for officers based on the petition's department.
+ */
+export function generateSmartReplies(category: string): string[] {
+  const replies: Record<string, string[]> = {
+    water: [
+      "Complaint received. Inspection scheduled for today.",
+      "Pipeline leak fixed. Water supply will resume shortly.",
+      "Fund allocation pending for new pump installation.",
+    ],
+    road: [
+      "Pothole patching work will begin tomorrow.",
+      "Tender approved, road relaying to start next week.",
+      "Temporarily filled with gravel. Permanent fix planned.",
+    ],
+    electricity: [
+      "Team dispatched to fix the power outage.",
+      "Transformer replacement is currently in progress.",
+      "Issue resolved. Power supply restored.",
+    ],
+    sanitation: [
+      "Garbage truck deployed for immediate clearance.",
+      "Sewer block cleared by the sanitation team.",
+      "Scheduled for regular bio-cleaning tomorrow morning.",
+    ],
+    healthcare: [
+      "Medical camp arranged in your area on Sunday.",
+      "Ambulance availability issue documented and escalated.",
+      "Noted. Extra doctor assigned to the PHC temporarily.",
+    ],
+  };
+
+  return replies[category] || [
+    "Received your petition. We are looking into it.",
+    "Action initiated. Request forwarded to the concerned team.",
+    "Issue resolved. Thank you for your feedback.",
+  ];
+}

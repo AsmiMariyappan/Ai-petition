@@ -6,10 +6,12 @@ import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useAuth } from '@/hooks/use-auth';
 import { apiFetch } from '@/lib/api';
+import { getMediaUrl } from '@/lib/utils';
 import { toast } from 'sonner';
-import { MapPin, Calendar, Clock, CheckCircle, AlertTriangle, FileText, Brain } from 'lucide-react';
+import { MapPin, Calendar, Clock, CheckCircle, AlertTriangle, FileText, Brain, Loader2, Sparkles } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
+import { generateSmartReplies } from '@/lib/mock-data';
 
 const DEPT_ICONS: Record<string, string> = {
     water: '💧', road: '🛣️', electricity: '⚡', sanitation: '🧹', healthcare: '🏥',
@@ -83,7 +85,7 @@ export default function OfficerDashboard() {
             </div>
 
             {/* Stats */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 {[
                     { label: t('total_assigned'), value: stats.total, icon: FileText, color: 'text-primary' },
                     { label: t('status_pending'), value: stats.pending, icon: Clock, color: 'text-warning' },
@@ -143,7 +145,7 @@ export default function OfficerDashboard() {
                                             {t('status_' + pet.status) || pet.status}
                                         </Badge>
                                         <Badge variant="outline" className="capitalize">{t('urgency_' + pet.priority) || pet.priority}</Badge>
-                                        {pet.ai_urgency > 0.7 && (
+                                        {(pet.ai_urgency || 0) > 0.7 && (
                                             <div className="flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold bg-primary/10 text-primary uppercase tracking-tighter">
                                                 <Brain className="w-2.5 h-2.5" /> {t('ai_flagged') || 'AI Flagged'}
                                             </div>
@@ -152,33 +154,24 @@ export default function OfficerDashboard() {
                                 </div>
 
                                 {pet.media_url && (
-                                    <div className="rounded-xl overflow-hidden border bg-muted/20 relative group">
-                                        {pet.media_url.match(/\.(jpg|jpeg|png|gif|webp)$/i) ? (
-                                            <img
-                                                src={pet.media_url}
-                                                alt="Petition Media"
-                                                className="w-full h-auto max-h-[200px] object-cover cursor-zoom-in group-hover:opacity-90 transition-opacity"
-                                                onClick={() => window.open(pet.media_url.includes('http') ? pet.media_url : `${window.location.origin.replace(':5173', ':5000')}${pet.media_url}`, '_blank')}
-                                                onError={(e) => {
-                                                    const target = e.target as HTMLImageElement;
-                                                    if (!target.src.includes('http')) {
-                                                        target.src = window.location.origin.replace(':5173', ':5000') + pet.media_url;
-                                                    }
-                                                }}
-                                            />
-                                        ) : (
-                                            <video
-                                                src={pet.media_url}
-                                                className="w-full h-auto max-h-[200px]"
-                                                controls
-                                                onError={(e) => {
-                                                    const target = e.target as HTMLVideoElement;
-                                                    if (!target.src.includes('http')) {
-                                                        target.src = window.location.origin.replace(':5173', ':5000') + pet.media_url;
-                                                    }
-                                                }}
-                                            />
-                                        )}
+                                    <div className="space-y-2">
+                                        <h4 className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">{t('uploaded_media_label')}</h4>
+                                        <div className="rounded-xl overflow-hidden border bg-muted/20 relative group">
+                                            {pet.media_url.match(/\.(jpg|jpeg|png|gif|webp)$/i) ? (
+                                                <img
+                                                    src={getMediaUrl(pet.media_url)}
+                                                    alt="Petition Media"
+                                                    className="w-full h-auto max-h-[200px] object-cover cursor-zoom-in group-hover:opacity-90 transition-opacity"
+                                                    onClick={() => window.open(getMediaUrl(pet.media_url), '_blank')}
+                                                />
+                                            ) : (
+                                                <video
+                                                    src={getMediaUrl(pet.media_url)}
+                                                    className="w-full h-auto max-h-[200px]"
+                                                    controls
+                                                />
+                                            )}
+                                        </div>
                                     </div>
                                 )}
 
@@ -189,28 +182,53 @@ export default function OfficerDashboard() {
                                 )}
 
                                 {/* Status update form */}
-                                <div className="flex flex-wrap gap-2 pt-1 border-t">
-                                    <Select
-                                        value={newStatuses[pet.id] || ''}
-                                        onValueChange={val => setNewStatuses(prev => ({ ...prev, [pet.id]: val }))}
-                                    >
-                                        <SelectTrigger className="w-[160px] h-8 text-xs"><SelectValue placeholder={t('change_status_placeholder')} /></SelectTrigger>
-                                        <SelectContent>
-                                            {STATUS_OPTIONS.map(s => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}
-                                        </SelectContent>
-                                    </Select>
-                                    <div className="flex-1 min-w-[200px]">
+                                <div className="flex flex-col sm:flex-row gap-3 pt-3 border-t">
+                                    <div className="flex gap-2 w-full sm:w-auto">
+                                        <Select
+                                            value={newStatuses[pet.id] || ''}
+                                            onValueChange={val => setNewStatuses(prev => ({ ...prev, [pet.id]: val }))}
+                                        >
+                                            <SelectTrigger className="flex-1 sm:w-[160px] h-9 text-xs"><SelectValue placeholder={t('change_status_placeholder')} /></SelectTrigger>
+                                            <SelectContent>
+                                                {STATUS_OPTIONS.map(s => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}
+                                            </SelectContent>
+                                        </Select>
+                                        <Button
+                                            size="sm"
+                                            className="h-9 text-xs sm:hidden shrink-0"
+                                            disabled={updatingId === pet.id}
+                                            onClick={() => handleStatusUpdate(pet.id)}
+                                        >
+                                            {updatingId === pet.id ? <Loader2 className="w-3 h-3 animate-spin" /> : t('update_btn')}
+                                        </Button>
+                                    </div>
+                                    <div className="flex-1 min-w-0 flex flex-col gap-2">
                                         <Textarea
                                             rows={1}
                                             placeholder={t('add_remark_placeholder')}
                                             value={remarks[pet.id] || ''}
                                             onChange={e => setRemarks(prev => ({ ...prev, [pet.id]: e.target.value }))}
-                                            className="text-xs resize-none"
+                                            className="text-xs resize-none h-9 py-2"
                                         />
+                                        {/* AI Smart Replies Dropdown/Chips */}
+                                        <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-hide">
+                                            <div className="flex items-center gap-1 text-[10px] font-bold text-primary shrink-0 uppercase tracking-tighter bg-primary/10 px-1.5 py-0.5 rounded">
+                                                <Sparkles className="w-3 h-3" /> AI
+                                            </div>
+                                            {generateSmartReplies(pet.category).map((reply, idx) => (
+                                                <button
+                                                    key={idx}
+                                                    onClick={() => setRemarks(prev => ({ ...prev, [pet.id]: reply }))}
+                                                    className="text-[10px] shrink-0 bg-muted/50 hover:bg-muted border border-muted-foreground/20 text-muted-foreground px-2 py-1 rounded-full whitespace-nowrap transition-colors"
+                                                >
+                                                    {reply}
+                                                </button>
+                                            ))}
+                                        </div>
                                     </div>
                                     <Button
                                         size="sm"
-                                        className="h-8 text-xs"
+                                        className="h-9 text-xs hidden sm:flex"
                                         disabled={updatingId === pet.id}
                                         onClick={() => handleStatusUpdate(pet.id)}
                                     >

@@ -6,7 +6,7 @@ import { DEPARTMENT_ICONS } from '@/lib/mock-data';
 import { apiFetch } from '@/lib/api';
 import { motion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
-import { FileText, CheckCircle, Clock, AlertTriangle } from 'lucide-react';
+import { FileText, CheckCircle, Clock, AlertTriangle, Star, Award, Trophy } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { PieChart, Pie, Cell, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 
@@ -31,7 +31,7 @@ const DEPT_ICONS: Record<string, string> = {
 };
 
 export default function DashboardPage() {
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
   const { t } = useTranslation();
 
   const [stats, setStats] = useState({
@@ -62,7 +62,20 @@ export default function DashboardPage() {
       }
     }
     fetchData();
+    if (user?.role === 'citizen') {
+      refreshUser();
+    }
   }, []);
+
+  const getBadgeInfo = (points: number) => {
+    if (points >= 1000) return { label: t('badge_diamond'), color: 'bg-blue-500', icon: Trophy };
+    if (points >= 500) return { label: t('badge_gold'), color: 'bg-yellow-500', icon: Award };
+    if (points >= 100) return { label: t('badge_silver'), color: 'bg-slate-400', icon: Star };
+    return { label: t('badge_bronze'), color: 'bg-orange-600', icon: Star };
+  };
+
+  const badge = getBadgeInfo(user?.points || 0);
+  const BadgeIcon = badge.icon;
 
   // Citizens see their own petitions only — label accordingly
   const isCitizen = user?.role === 'citizen' || !user?.role;
@@ -81,13 +94,35 @@ export default function DashboardPage() {
 
   return (
     <div className="container mx-auto px-4 py-6 space-y-6">
-      <div>
-        <h1 className="text-2xl font-heading font-bold">{t('welcome', { name: user?.name })}</h1>
-        <p className="text-sm text-muted-foreground">{t('dashboard_subtitle')}</p>
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-heading font-bold">{t('welcome', { name: user?.name })}</h1>
+          <p className="text-sm text-muted-foreground">{t('dashboard_subtitle')}</p>
+        </div>
+
+        {user?.role === 'citizen' && (
+          <motion.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }}>
+            <Card className="bg-primary/5 border-primary/20 shadow-none">
+              <CardContent className="p-3 flex items-center gap-4">
+                <div className={`w-12 h-12 rounded-full ${badge.color} flex items-center justify-center text-white shadow-lg`}>
+                  <BadgeIcon className="w-6 h-6" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs font-bold uppercase tracking-widest text-primary">{badge.label}</span>
+                  </div>
+                  <p className="text-xl font-heading font-black text-foreground leading-none">
+                    {user?.points || 0} <span className="text-[10px] text-muted-foreground font-medium uppercase tracking-tighter">{t('citizen_points_lbl')}</span>
+                  </p>
+                </div>
+              </CardContent>
+            </Card>
+          </motion.div>
+        )}
       </div>
 
       {/* Stats cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {statCards.map((s, i) => {
           const Icon = s.icon;
           return (
@@ -177,19 +212,23 @@ export default function DashboardPage() {
           ) : (
             <div className="space-y-3">
               {recentPetitions.map(pet => (
-                <div key={pet.id} className="flex items-center gap-3 p-3 rounded-xl bg-muted/50 hover:bg-muted transition-colors">
-                  <span className="text-xl">{pet.category ? (DEPT_ICONS[pet.category] || '📋') : '📋'}</span>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-primary/60">{t('dept_' + pet.category)}</span>
-                      <span className="text-[10px] text-muted-foreground/50">•</span>
-                      <p className="text-sm font-medium truncate">{pet.title}</p>
+                <div key={pet.id} className="flex flex-col sm:flex-row sm:items-center gap-3 p-3 rounded-xl bg-muted/50 hover:bg-muted transition-colors">
+                  <div className="flex items-center gap-3 flex-1 min-w-0">
+                    <span className="text-xl shrink-0">{pet.category ? (DEPT_ICONS[pet.category] || '📋') : '📋'}</span>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-primary/60">{t('dept_' + pet.category)}</span>
+                        <span className="text-[10px] text-muted-foreground/50">•</span>
+                        <p className="text-sm font-medium truncate">{pet.title}</p>
+                      </div>
+                      <p className="text-xs text-muted-foreground">{String(pet.id).slice(0, 8)}... · {pet.citizen_name || 'Anonymous'}</p>
                     </div>
-                    <p className="text-xs text-muted-foreground">{String(pet.id).slice(0, 8)}... · {pet.citizen_name || 'Anonymous'}</p>
                   </div>
-                  <Badge variant={pet.status === 'resolved' ? 'default' : pet.status === 'escalated' ? 'destructive' : 'secondary'}>
-                    {t('status_' + pet.status) || pet.status}
-                  </Badge>
+                  <div className="flex items-center justify-between sm:justify-end gap-2 px-2 sm:px-0">
+                    <Badge variant={pet.status === 'resolved' ? 'default' : pet.status === 'escalated' ? 'destructive' : 'secondary'}>
+                      {t('status_' + pet.status) || pet.status}
+                    </Badge>
+                  </div>
                 </div>
               ))}
             </div>

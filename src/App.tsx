@@ -11,6 +11,7 @@ import DashboardPage from "@/pages/DashboardPage";
 import SubmitPetitionPage from "@/pages/SubmitPetitionPage";
 import TrackPage from "@/pages/TrackPage";
 import MapPage from "@/pages/MapPage";
+import ForgotPasswordPage from "@/pages/ForgotPasswordPage";
 import AdminDashboard from "@/pages/AdminDashboard";
 import OfficerDashboard from "@/pages/OfficerDashboard";
 import NotFound from "./pages/NotFound";
@@ -65,6 +66,7 @@ function AppRoutes() {
       {/* Public */}
       <Route path="/login" element={isAuthenticated ? <Navigate to="/" replace /> : <LoginPage />} />
       <Route path="/register" element={isAuthenticated ? <Navigate to="/" replace /> : <RegisterPage />} />
+      <Route path="/forgot-password" element={isAuthenticated ? <Navigate to="/" replace /> : <ForgotPasswordPage />} />
 
       {/* Citizen-only */}
       <Route path="/" element={homeRedirect()} />

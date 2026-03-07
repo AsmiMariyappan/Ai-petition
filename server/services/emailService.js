@@ -99,6 +99,29 @@ class EmailService {
         `;
         return this.sendMail(user.email, subject, html);
     }
+
+    /**
+     * Notify administrators upon petition submission
+     */
+    async sendAdminNotification(user, petition) {
+        const adminEmail = process.env.SMTP_USER; // Defaulting to the SMTP user as admin
+        const subject = `NEW PETITION: ${petition.title}`;
+        const html = `
+            <div style="font-family: sans-serif; max-width: 600px; margin: auto; border: 1px solid #eee; padding: 20px; border-radius: 10px;">
+                <h2 style="color: #d32f2f;">Admin Notification</h2>
+                <p>A new petition has been submitted by <strong>${user.name}</strong> (${user.email}).</p>
+                <div style="background: #f9f9f9; padding: 15px; border-left: 4px solid #d32f2f; margin: 20px 0;">
+                    <p><strong>Title:</strong> ${petition.title}</p>
+                    <p><strong>Petition ID:</strong> ${petition.id}</p>
+                    <p><strong>Status:</strong> ${petition.status}</p>
+                </div>
+                <p>Please review it in the admin dashboard.</p>
+                <hr style="border: none; border-top: 1px solid #eee; margin: 20px 0;">
+                <small style="color: #888;">This is an automated message intended for administrators.</small>
+            </div>
+        `;
+        return this.sendMail(adminEmail, subject, html);
+    }
 }
 
 export const emailService = new EmailService();

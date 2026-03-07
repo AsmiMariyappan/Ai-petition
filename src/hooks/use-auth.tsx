@@ -9,6 +9,7 @@ export interface AuthUser {
   role: UserRole;
   department_id: number | null;
   language_pref?: string;
+  points: number;
 }
 
 interface LoginResult {
@@ -23,6 +24,7 @@ interface AuthContextType {
   token: string | null;
   login: (email: string, password: string) => Promise<LoginResult>;
   logout: () => void;
+  refreshUser: () => Promise<void>;
   isAuthenticated: boolean;
 }
 
@@ -71,8 +73,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.removeItem('token');
   };
 
+  const refreshUser = async () => {
+    if (!token) return;
+    try {
+      const res = await fetch('/api/auth/me', {
+        headers: { 'Authorization': `Bearer ${token}` }
+      });
+      if (res.ok) {
+        const updatedUserData = await res.json();
+        setUser(updatedUserData);
+        localStorage.setItem('user', JSON.stringify(updatedUserData));
+      }
+    } catch (err) {
+      console.error('Refresh User Error:', err);
+    }
+  };
+
   return (
-    <AuthContext.Provider value={{ user, token, login, logout, isAuthenticated: !!user && !!token }}>
+    <AuthContext.Provider value={{ user, token, login, logout, refreshUser, isAuthenticated: !!user && !!token }}>
       {children}
     </AuthContext.Provider>
   );

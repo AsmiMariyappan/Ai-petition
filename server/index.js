@@ -8,6 +8,7 @@ import authRoutes from './routes/auth.js';
 import petitionRoutes from './routes/petitions.js';
 import officerRoutes from './routes/officers.js';
 import dashboardRoutes from './routes/dashboard.js';
+import feedbackRoutes from './routes/feedbacks.js';
 import pool from './db.js';
 
 const app = express();
@@ -22,6 +23,7 @@ app.use('/api', authRoutes);                // POST /api/login, POST /api/regist
 app.use('/api/petitions', petitionRoutes);  // RBAC-protected petitions endpoints
 app.use('/api/officers', officerRoutes);    // Admin-only officer management
 app.use('/api/dashboard', dashboardRoutes); // Dashboard analytics endpoints
+app.use('/api/feedbacks', feedbackRoutes); // Feedback submission and viewing
 
 // Health check
 app.get('/api/health', async (req, res) => {
@@ -40,7 +42,7 @@ app.use((req, res) => res.status(404).json({ message: `Route ${req.method} ${req
 // Global error handler
 app.use((err, req, res, next) => {
     console.error('Unhandled error:', err);
-    res.status(500).json({ message: 'Internal server error' });
+    res.status(500).json({ message: err.message || 'Internal server error' });
 });
 
 app.listen(PORT, () => console.log(`Server running on port ${PORT}`));

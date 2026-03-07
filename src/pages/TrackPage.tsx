@@ -4,9 +4,11 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Search, Calendar, MapPin, Loader2, AlertCircle, CheckCircle2, Clock, Zap } from 'lucide-react';
+import { Search, Calendar, MapPin, Loader2, AlertCircle, CheckCircle2, Clock, Zap, Star, Info, ThumbsUp, Mic } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { apiFetch } from '@/lib/api';
+import { getMediaUrl } from '@/lib/utils';
+import { toast } from 'sonner';
 import { useAuth } from '@/hooks/use-auth';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -47,21 +49,37 @@ export default function TrackPage() {
   const [petitions, setPetitions] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [listError, setListError] = useState('');
+  const [feedbackLoading, setFeedbackLoading] = useState(false);
+  const [hasFeedback, setHasFeedback] = useState(false);
 
   // ── Track by ID ───────────────────────────────────────────────────────────
-  const handleTrack = async () => {
-    const id = trackId.trim();
+  const handleTrack = async (providedId?: string) => {
+    const id = (providedId || trackId).trim();
     if (!id) return;
 
     setTrackLoading(true);
     setTrackError('');
     setTrackedPetition(null);
+    setHasFeedback(false);
 
     try {
       console.log('[TrackPage] Looking up petition ID:', id);
       const data = await apiFetch(`/api/petitions/${id}`);
       console.log('[TrackPage] Found petition:', data);
       setTrackedPetition(data);
+
+      // Check if feedback already exists
+      try {
+        const feedback = await apiFetch(`/api/feedbacks/petition/${id}`);
+        setHasFeedback(!!feedback);
+      } catch {
+        setHasFeedback(false);
+      }
+
+      // If we provided an ID (clicked from list), scroll to top to see details
+      if (providedId) {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
     } catch (err: any) {
       console.error('[TrackPage] Track error:', err.message);
       setTrackError(t('invalid_id_error'));
@@ -96,6 +114,34 @@ export default function TrackPage() {
     const timer = setTimeout(fetchList, 300); // debounce
     return () => clearTimeout(timer);
   }, [fetchList]);
+
+  // ── Handle Upvote ─────────────────────────────────────────────────────────
+  const handleUpvote = async (petitionId: number, currentHasUpvoted: boolean) => {
+    try {
+      if (!user) {
+        toast.error('You must be logged in to support a petition');
+        return;
+      }
+
+      // Optmistic UI Update
+      const delta = currentHasUpvoted ? -1 : 1;
+      setPetitions(prev => prev.map(p => p.id === petitionId ? { ...p, has_upvoted: !currentHasUpvoted, upvotes_count: Math.max(0, parseInt(p.upvotes_count || 0) + delta) } : p));
+      if (trackedPetition?.id === petitionId) {
+        setTrackedPetition(prev => ({ ...prev, has_upvoted: !currentHasUpvoted, upvotes_count: Math.max(0, parseInt(prev.upvotes_count || 0) + delta) }));
+      }
+
+      if (currentHasUpvoted) {
+        await apiFetch(`/api/petitions/${petitionId}/upvote`, { method: 'DELETE' });
+      } else {
+        await apiFetch(`/api/petitions/${petitionId}/upvote`, { method: 'POST' });
+      }
+    } catch (err: any) {
+      toast.error(err.message || 'Error updating upvote');
+      // Revert optmistic update
+      fetchList();
+      if (trackedPetition?.id === petitionId) handleTrack(String(petitionId));
+    }
+  };
 
   // ── Progress stepper ──────────────────────────────────────────────────────
   const ProgressStepper = ({ status }: { status: string }) => {
@@ -162,7 +208,7 @@ export default function TrackPage() {
               onKeyDown={e => e.key === 'Enter' && handleTrack()}
               className="font-mono text-sm"
             />
-            <Button onClick={handleTrack} disabled={trackLoading || !trackId.trim()} className="gap-2 shrink-0">
+            <Button onClick={() => handleTrack()} disabled={trackLoading || !trackId.trim()} className="gap-2 shrink-0">
               {trackLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
               {t('track_btn')}
             </Button>
@@ -206,36 +252,52 @@ export default function TrackPage() {
                 <p className="text-sm mt-3 mb-2 text-foreground/90 whitespace-pre-wrap">{trackedPetition.description}</p>
 
                 {trackedPetition.media_url && (
-                  <div className="rounded-xl overflow-hidden border bg-muted/20 my-3">
-                    {trackedPetition.media_url.match(/\.(jpg|jpeg|png|gif|webp)$/i) ? (
-                      <img
-                        src={trackedPetition.media_url}
-                        alt="Petition Media"
-                        className="w-full h-auto max-h-[300px] object-contain"
-                        onError={(e) => {
-                          const target = e.target as HTMLImageElement;
-                          if (!target.src.includes('http')) {
-                            target.src = window.location.origin.replace(':5173', ':5000') + trackedPetition.media_url;
-                          }
-                        }}
-                      />
-                    ) : (
-                      <video
-                        src={trackedPetition.media_url}
-                        controls
-                        className="w-full h-auto max-h-[300px]"
-                        onError={(e) => {
-                          const target = e.target as HTMLVideoElement;
-                          if (!target.src.includes('http')) {
-                            target.src = window.location.origin.replace(':5173', ':5000') + trackedPetition.media_url;
-                          }
-                        }}
-                      />
-                    )}
+                  <div className="space-y-2 mt-4">
+                    <h4 className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">{t('uploaded_media_label')}</h4>
+                    <div className="rounded-xl overflow-hidden border bg-muted/20">
+                      {trackedPetition.media_url.match(/\.(jpg|jpeg|png|gif|webp)$/i) ? (
+                        <img
+                          src={getMediaUrl(trackedPetition.media_url)}
+                          alt="Petition Media"
+                          className="w-full h-auto max-h-[300px] object-contain cursor-zoom-in"
+                          onClick={() => window.open(getMediaUrl(trackedPetition.media_url), '_blank')}
+                        />
+                      ) : (
+                        <video
+                          src={getMediaUrl(trackedPetition.media_url)}
+                          controls
+                          className="w-full h-auto max-h-[300px]"
+                        />
+                      )}
+                    </div>
                   </div>
                 )}
 
-                <div className="grid grid-cols-2 gap-4 mt-4 pt-4 border-t text-xs text-muted-foreground">
+                {trackedPetition.audio_url && (
+                  <div className="space-y-2 mt-4 bg-muted/30 p-3 rounded-xl border">
+                    <h4 className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
+                      <Mic className="w-3 h-3" /> {t('voice_note_label') || 'Voice Note'}
+                    </h4>
+                    <audio src={getMediaUrl(trackedPetition.audio_url)} controls className="w-full h-8" />
+                  </div>
+                )}
+
+                <div className="flex items-center gap-3 mt-6 pt-4 border-t">
+                  <Button
+                    variant={trackedPetition.has_upvoted ? "default" : "outline"}
+                    size="sm"
+                    onClick={() => handleUpvote(trackedPetition.id, trackedPetition.has_upvoted)}
+                    className="gap-2 transition-all hover:scale-105 active:scale-95"
+                  >
+                    <ThumbsUp className={`w-4 h-4 ${trackedPetition.has_upvoted ? 'fill-current' : ''}`} />
+                    {trackedPetition.has_upvoted ? (t('upvoted_lbl') || 'Upvoted') : (t('upvote_lbl') || 'Support')}
+                    <Badge variant={trackedPetition.has_upvoted ? "secondary" : "secondary"} className="ml-1 transition-colors">
+                      {trackedPetition.upvotes_count || 0}
+                    </Badge>
+                  </Button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4 mt-4 text-xs text-muted-foreground">
                   <div>
                     <span className="font-semibold block text-foreground mb-0.5">{t('submission_date_label')}</span>
                     {new Date(trackedPetition.created_at).toLocaleString()}
@@ -245,6 +307,28 @@ export default function TrackPage() {
                     {trackedPetition.updated_at ? new Date(trackedPetition.updated_at).toLocaleString() : new Date(trackedPetition.created_at).toLocaleString()}
                   </div>
                 </div>
+
+                {/* Feedback Section */}
+                {trackedPetition.status === 'resolved' && !hasFeedback && isCitizen && (
+                  <FeedbackForm
+                    petitionId={trackedPetition.id}
+                    onSuccess={() => setHasFeedback(true)}
+                  />
+                )}
+
+                {hasFeedback && (
+                  <div className="mt-4 p-3 bg-green-50 border border-green-200 rounded-lg text-green-800 text-xs flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>{t('feedback_submitted_success')}</span>
+                  </div>
+                )}
+
+                {!hasFeedback && trackedPetition.status !== 'resolved' && isCitizen && (
+                  <div className="mt-4 p-3 bg-blue-50 border border-blue-100 rounded-lg text-blue-600 text-[10px] flex items-center gap-2 italic">
+                    <Info className="w-3.5 h-3.5" />
+                    <span>You can provide feedback once this petition is marked as "Resolved".</span>
+                  </div>
+                )}
               </motion.div>
             )}
           </AnimatePresence>
@@ -296,7 +380,15 @@ export default function TrackPage() {
         ) : (
           petitions.map(pet => (
             <motion.div key={pet.id} initial={{ opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }}>
-              <Card className="hover:shadow-md transition-shadow">
+              <Card
+                className="hover:shadow-md transition-shadow cursor-pointer border-l-4 border-l-transparent hover:border-l-primary"
+                onClick={() => {
+                  setTrackId(String(pet.id));
+                  // We need to wait for state update or pass ID directly. 
+                  // Let's modify handleTrack to accept an optional ID.
+                  handleTrack(String(pet.id));
+                }}
+              >
                 <CardContent className="p-4">
                   <div className="flex items-start gap-3">
                     <span className="text-2xl shrink-0">{DEPT_ICONS[pet.category] || '📋'}</span>
@@ -318,39 +410,49 @@ export default function TrackPage() {
                       <p className="text-xs text-muted-foreground mt-2 line-clamp-2">{pet.description}</p>
 
                       {pet.media_url && (
-                        <div className="rounded-xl overflow-hidden border bg-muted/20 my-2 max-w-[300px]">
-                          {pet.media_url.match(/\.(jpg|jpeg|png|gif|webp)$/i) ? (
-                            <img
-                              src={pet.media_url}
-                              alt="Petition Media"
-                              className="w-full h-auto max-h-[150px] object-cover"
-                              onError={(e) => {
-                                const target = e.target as HTMLImageElement;
-                                if (!target.src.includes('http')) {
-                                  target.src = window.location.origin.replace(':5173', ':5000') + pet.media_url;
-                                }
-                              }}
-                            />
-                          ) : (
-                            <video
-                              src={pet.media_url}
-                              className="w-full h-auto max-h-[150px]"
-                              onError={(e) => {
-                                const target = e.target as HTMLVideoElement;
-                                if (!target.src.includes('http')) {
-                                  target.src = window.location.origin.replace(':5173', ':5000') + pet.media_url;
-                                }
-                              }}
-                            />
-                          )}
+                        <div className="space-y-1 my-2">
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">{t('uploaded_media_label')}</p>
+                          <div className="rounded-xl overflow-hidden border bg-muted/20 max-w-[300px]">
+                            {pet.media_url.match(/\.(jpg|jpeg|png|gif|webp)$/i) ? (
+                              <img
+                                src={getMediaUrl(pet.media_url)}
+                                alt="Petition Media"
+                                className="w-full h-auto max-h-[150px] object-cover cursor-pointer"
+                                onClick={() => window.open(getMediaUrl(pet.media_url), '_blank')}
+                              />
+                            ) : (
+                              <video
+                                src={getMediaUrl(pet.media_url)}
+                                className="w-full h-auto max-h-[150px]"
+                                controls
+                              />
+                            )}
+                          </div>
                         </div>
                       )}
 
-                      <div className="flex items-center gap-4 mt-2 text-xs text-muted-foreground">
+                      {pet.audio_url && (
+                        <div className="mt-3 bg-muted/30 p-2 rounded-lg border flex items-center gap-2 max-w-sm" onClick={(e) => e.stopPropagation()}>
+                          <Mic className="w-4 h-4 text-muted-foreground shrink-0" />
+                          <audio src={getMediaUrl(pet.audio_url)} controls className="h-8 flex-1" />
+                        </div>
+                      )}
+
+                      <div className="flex items-center gap-4 mt-3 text-xs text-muted-foreground pt-1">
                         {pet.location_address && (
                           <span className="flex items-center gap-1"><MapPin className="w-3 h-3" />{pet.location_address}</span>
                         )}
                         <span className="flex items-center gap-1"><Calendar className="w-3 h-3" />{new Date(pet.created_at).toLocaleDateString()}</span>
+
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className={`ml-auto gap-1.5 h-7 px-2 transition-all hover:scale-105 active:scale-95 ${pet.has_upvoted ? 'text-primary bg-primary/10 hover:bg-primary/20 hover:text-primary' : 'hover:bg-muted'}`}
+                          onClick={(e) => { e.stopPropagation(); handleUpvote(pet.id, pet.has_upvoted); }}
+                        >
+                          <ThumbsUp className={`w-3.5 h-3.5 ${pet.has_upvoted ? 'fill-current' : ''}`} />
+                          <span className="font-semibold">{pet.upvotes_count || 0}</span>
+                        </Button>
                       </div>
                       {pet.officer_remark && (
                         <div className="mt-2 text-xs p-2 bg-muted/50 rounded border-l-2 border-primary">
@@ -365,6 +467,66 @@ export default function TrackPage() {
           ))
         )}
       </div>
+    </div>
+  );
+}
+
+function FeedbackForm({ petitionId, onSuccess }: { petitionId: number, onSuccess: () => void }) {
+  const { t } = useTranslation();
+  const [rating, setRating] = useState(0);
+  const [comment, setComment] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const handleSubmit = async () => {
+    if (rating === 0) return;
+    setSubmitting(true);
+    try {
+      await apiFetch('/api/feedbacks', {
+        method: 'POST',
+        body: JSON.stringify({ petition_id: petitionId, rating, comment })
+      });
+      toast.success(t('feedback_submitted_success'));
+      onSuccess();
+    } catch (err: any) {
+      console.error('Feedback error:', err);
+      toast.error(err.message || "Failed to submit feedback");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div className="mt-6 pt-4 border-t space-y-3">
+      <h4 className="text-sm font-bold flex items-center gap-2">
+        <Star className="w-4 h-4 text-yellow-500 fill-yellow-500" />
+        {t('rate_experience')}
+      </h4>
+      <div className="flex gap-1.5">
+        {[1, 2, 3, 4, 5].map((star) => (
+          <button
+            key={star}
+            onClick={() => setRating(star)}
+            className="focus:outline-none transition-transform active:scale-90"
+          >
+            <Star
+              className={`w-6 h-6 ${star <= rating ? 'text-yellow-500 fill-yellow-500' : 'text-muted-foreground/30'}`}
+            />
+          </button>
+        ))}
+      </div>
+      <textarea
+        className="w-full min-h-[80px] p-3 text-sm rounded-xl border bg-muted/30 focus:ring-2 focus:ring-primary/20 outline-none resize-none"
+        placeholder={t('feedback_placeholder')}
+        value={comment}
+        onChange={(e) => setComment(e.target.value)}
+      />
+      <Button
+        className="w-full"
+        onClick={handleSubmit}
+        disabled={rating === 0 || submitting}
+      >
+        {submitting ? t('feedback_submitting') : t('feedback_submit_btn')}
+      </Button>
     </div>
   );
 }
